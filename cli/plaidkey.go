@@ -87,7 +87,7 @@ func runPlaidEnrollKey(args []string) {
 		os.Exit(1)
 	}
 
-	// Refuse a third key before spending a gesture on it.
+	// Refuse a key past the cap before spending a gesture on it.
 	if found && len(vault.Slots()) >= plaid.KeySlots {
 		stderr("Error: %v\n", plaid.ErrKeySlotsFull)
 		printSlots(vault)
@@ -119,7 +119,7 @@ func runPlaidEnrollKey(args []string) {
 	}
 	printSlots(updated)
 
-	if len(updated.Slots()) < plaid.KeySlots {
+	if len(updated.Slots()) == 1 {
 		stdout("\nOnly one key is enrolled. Enroll a backup so a lost key is not a\n")
 		stdout("lockout:\n  %s plaid-enroll-key --env %s\n", prog(), env)
 	}

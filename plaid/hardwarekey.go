@@ -15,7 +15,7 @@ package plaid
 //   - which vault an environment uses (one sealed vault per environment, in
 //     the database) and under what name the secret sits inside it,
 //   - the relying-party identity our credentials are scoped to,
-//   - the slot policy: a primary and one backup,
+//   - the slot policy: a primary and up to KeySlots-1 backups,
 //   - the routing that sends sandbox to the keyring and production to the key.
 
 import (
@@ -50,21 +50,29 @@ func (rp RelyingParty) Validate() error {
 }
 
 // KeySlots is how many security keys may be enrolled per environment: a
-// primary and one backup. More would be storage without a threat model; the
-// point of two is that losing one is not a lockout.
+// primary and up to three backups. The point of more than one is that losing a
+// key is not a lockout; the point of more than two is that a key can live off
+// site and a replacement can be enrolled before an old key is retired, without
+// ever dropping to a single key.
+//
+// More keys cost nothing at read time: every enrolled credential goes into one
+// allow-list, so unlocking is one touch on whichever key is presented. What a
+// key does cost is exposure — each is another object that opens production —
+// so the cap stays small, and an enrollment past it is refused before it
+// spends a gesture.
 //
 // touchvault itself imposes no maximum — slots there are arbitrary
-// non-negative integers. Two is this program's policy, enforced here.
-const KeySlots = 2
+// non-negative integers. Four is this program's policy, enforced here.
+const KeySlots = 4
 
 var (
 	// ErrNoWrappedKey means nothing has been enrolled for this environment.
 	ErrNoWrappedKey = errors.New("plaid: no hardware-wrapped API key is enrolled")
 
-	// ErrKeySlotsFull means both slots already hold a key. Removing one is a
+	// ErrKeySlotsFull means every slot already holds a key. Removing one is a
 	// deliberate act, not something an enrollment should do for you.
 	ErrKeySlotsFull = fmt.Errorf(
-		"plaid: both key slots are occupied; delete one first (plaid-delete-key-slot)")
+		"plaid: all %d key slots are occupied; delete one first (plaid-delete-key-slot)", KeySlots)
 )
 
 // secretName is what the API secret is called inside the vault.
@@ -107,7 +115,8 @@ func vaultOptions(rp RelyingParty) touchvault.Options {
 // choice we make: Create always uses slot 0. Named so the CLI can speak of it.
 const FirstKeySlot = 0
 
-// SlotLabel names a slot for the operator.
+// SlotLabel names a slot for the operator. Slot 1 keeps the bare "backup"
+// it has always had, so vaults enrolled under the two-key policy read the same.
 func SlotLabel(slot int) string {
 	switch slot {
 	case 0:
@@ -115,7 +124,7 @@ func SlotLabel(slot int) string {
 	case 1:
 		return "backup"
 	default:
-		return fmt.Sprintf("slot-%d", slot)
+		return fmt.Sprintf("backup-%d", slot)
 	}
 }
 

@@ -335,8 +335,9 @@ kek_i    = HKDF-SHA256(prf_i, salt)
 prf_i    = hmac-secret(credential_i, salt)             <- requires a touch
 ```
 
-Two key slots, a primary and a backup, so losing one key is not a lockout. Enrolling the
-backup never needs the secret again — it recovers the data key from a key already enrolled.
+Up to four key slots, a primary and backups, so losing one key is not a lockout. Every
+enrolled key goes into one allow-list, so reading still costs one touch on whichever key you
+present, however many are enrolled. Enrolling a backup never needs the secret again — it recovers the data key from a key already enrolled.
 Every stored field is authenticated (AES-GCM AAD), so tampering fails closed. Only genuine
 hardware can be enrolled: the key must attest to a trusted vendor root, so a software
 authenticator — which could be copied — is refused. The sealed vault is ciphertext, inert
@@ -352,8 +353,8 @@ bankferry plaid-list-key-slots   --env production
 bankferry fetch             --env production   # one touch to read
 ```
 
-The slot is not yours to choose: the first key enrolled is the primary, the second is the
-backup, and a third is refused. `plaid-delete-key-slot --key-slot <n>` retires one, and
+The slot is not yours to choose: the first key enrolled is the primary, each later one is a
+backup in the lowest free slot, and a fifth is refused before it costs a touch. `plaid-delete-key-slot --key-slot <n>` retires one, and
 costs a touch on a key that is *still* enrolled — so a key you have lost can still be
 removed with the one you kept. Removing the last key is refused, because it would need a
 touch from the key you are giving up; `--force` destroys the vault outright instead, with no
