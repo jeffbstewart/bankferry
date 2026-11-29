@@ -9,11 +9,12 @@ package plaid
 //
 // What is still ours is the glue, and it is all load-bearing: one vault per
 // environment, the secret named so that the environment is bound into its AAD,
-// a policy of two key slots, and the routing that sends sandbox to the keyring
+// a policy of KeySlots key slots, and the routing that sends sandbox to the keyring
 // and production to the security key. Those are what these tests hold.
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -254,14 +255,68 @@ func TestAddKey_EitherKeyUnlocks(t *testing.T) {
 	}
 }
 
-// Two slots is this program's policy. A third key is refused before it costs a
-// gesture, rather than after.
-func TestAddKey_RefusesAThirdKey(t *testing.T) {
+// Every slot up to the cap can be filled, each lands in the next free slot
+// with its own label, and each key opens the vault on its own.
+func TestAddKey_FillsEverySlot(t *testing.T) {
 	auth, sealed := enrollOne(t, Production)
 
-	sealed, _, err := AddKey(mustOpen(t, sealed), auth)
-	if err != nil {
-		t.Fatalf("AddKey (backup): %v", err)
+	for want := 1; want < KeySlots; want++ {
+		var slot int
+		var err error
+		sealed, slot, err = AddKey(mustOpen(t, sealed), auth)
+		if err != nil {
+			t.Fatalf("AddKey #%d: %v", want, err)
+		}
+		if slot != want {
+			t.Errorf("key #%d went into slot %d, want %d", want, slot, want)
+		}
+	}
+
+	slots := mustOpen(t, sealed).Slots()
+	if len(slots) != KeySlots {
+		t.Fatalf("%d slots enrolled, want %d", len(slots), KeySlots)
+	}
+	for _, s := range slots {
+		if s.Label != SlotLabel(s.Slot) {
+			t.Errorf("slot %d is labeled %q, want %q", s.Slot, s.Label, SlotLabel(s.Slot))
+		}
+	}
+
+	// The fake mints credentials in enrollment order, one per Enroll call.
+	for i := 1; i <= KeySlots; i++ {
+		cred := []byte(fmt.Sprintf("fake-credential-%d", i))
+		auth.hold(cred)
+		got, err := readSecret(t, sealed, Production, auth)
+		if err != nil {
+			t.Fatalf("unlocking with credential %d alone: %v", i, err)
+		}
+		if got != testSecret {
+			t.Errorf("credential %d: secret = %q, want %q", i, got, testSecret)
+		}
+	}
+}
+
+// Existing vaults were enrolled when slot 1 was "the backup". Its label must
+// not change under them.
+func TestSlotLabel_KeepsTheLegacyNames(t *testing.T) {
+	for slot, want := range map[int]string{0: "primary", 1: "backup", 2: "backup-2", 3: "backup-3"} {
+		if got := SlotLabel(slot); got != want {
+			t.Errorf("SlotLabel(%d) = %q, want %q", slot, got, want)
+		}
+	}
+}
+
+// KeySlots is this program's policy. A key past it is refused before it costs
+// a gesture, rather than after.
+func TestAddKey_RefusesAKeyPastTheCap(t *testing.T) {
+	auth, sealed := enrollOne(t, Production)
+
+	for i := 1; i < KeySlots; i++ {
+		var err error
+		sealed, _, err = AddKey(mustOpen(t, sealed), auth)
+		if err != nil {
+			t.Fatalf("AddKey #%d: %v", i, err)
+		}
 	}
 
 	full := mustOpen(t, sealed)

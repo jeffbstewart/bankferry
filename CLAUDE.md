@@ -30,7 +30,7 @@ refuses without a terminal.
 from the keyring; production is not. The secret is unsealed only by a key derived from a
 security key's `hmac-secret` output, which costs a physical touch — the one act no process
 running as the operator can perform, including this agent. Enroll with `plaid-enroll-key`
-(two key slots, primary and backup); the sealed vault lives in the DB
+(up to four key slots, `plaid.KeySlots`: a primary and backups); the sealed vault lives in the DB
 (`plaid_wrapped_api_key`, migration 008), not the keyring, because it is ciphertext and the
 secret is re-readable from the Dashboard. The lesser guards — TTY check, typed phrase,
 `RefuseUnderAgent` on `CLAUDECODE`/`QWEN_CODE` — stop accidents but are all defeatable by
@@ -46,7 +46,7 @@ its docs, not this file, for how any of that works, and fix bugs in it there —
 What stays here, in `plaid/hardwarekey.go`, is the glue that is genuinely Plaid's: one
 vault per environment, the RP identity (a `plaid.RelyingParty` the program supplies —
 bankferry's is `bankferry.invalid`, and changing it orphans every enrolled credential), the
-two-slot policy, and the routing that sends sandbox to the keyring and production to the
+four-slot policy, and the routing that sends sandbox to the keyring and production to the
 key. Two invariants of that glue are load-bearing:
 
 - **The environment is part of the secret's name** (`plaid-<env>-api-key`). touchvault binds
